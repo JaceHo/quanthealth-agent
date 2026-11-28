@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Health Agent Demo · QuantHealth</title>
+  <style>
+    :root {
+      --bg: #0f1419;
+      --panel: #1a222d;
+      --ink: #e8eef5;
+      --muted: #8b9bb0;
+      --accent: #3d9a7a;
+      --line: #2a3544;
+      --warn: #c4a35a;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh;
+      font-family: "IBM Plex Sans", "Noto Sans SC", system-ui, sans-serif;
+      background:
+        radial-gradient(900px 420px at 10% -10%, #1e3a32 0%, transparent 55%),
+        radial-gradient(700px 380px at 100% 0%, #243044 0%, transparent 50%),
+        var(--bg);
+      color: var(--ink);
+    }
+    main {
+      max-width: 880px; margin: 0 auto; padding: 2.5rem 1.25rem 4rem;
+    }
+    h1 {
+      font-family: "IBM Plex Serif", "Noto Serif SC", Georgia, serif;
+      font-weight: 600; font-size: clamp(1.6rem, 3vw, 2.1rem);
+      letter-spacing: -0.02em; margin: 0 0 0.35rem;
+    }
+    .sub { color: var(--muted); margin: 0 0 1.5rem; line-height: 1.5; }
+    .meta {
+      display: flex; flex-wrap: wrap; gap: 0.5rem 1rem;
+      font-size: 0.8rem; color: var(--muted); margin-bottom: 1.25rem;
+    }
+    .meta code { color: var(--accent); }
+    .panel {
+      background: color-mix(in srgb, var(--panel) 92%, black);
+      border: 1px solid var(--line); border-radius: 12px; padding: 1rem;
+    }
+    label { display: block; font-size: 0.85rem; color: var(--muted); margin-bottom: 0.4rem; }
+    textarea {
+      width: 100%; min-height: 96px; resize: vertical;
+      background: #121820; color: var(--ink);
+      border: 1px solid var(--line); border-radius: 8px;
+      padding: 0.75rem; font: inherit; line-height: 1.45;
+    }
+    .row { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 0.75rem; align-items: center; }
+    select, button {
+      font: inherit; border-radius: 8px; border: 1px solid var(--line);
+      padding: 0.55rem 0.9rem; background: #121820; color: var(--ink);
+    }
+    button.primary {
+      background: var(--accent); border-color: transparent; color: #06140f;
+      font-weight: 600; cursor: pointer;
+    }
+    button.primary:disabled { opacity: 0.55; cursor: wait; }
+    .chips { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.75rem 0 0; }
+    .chips button {
+      font-size: 0.78rem; padding: 0.35rem 0.65rem; cursor: pointer;
+      background: transparent; color: var(--muted);
+    }
+    .out { margin-top: 1.25rem; white-space: pre-wrap; line-height: 1.55; font-size: 0.95rem; }
+    .cite {
+      margin-top: 0.75rem; padding: 0.65rem 0.75rem;
+      border-left: 3px solid var(--accent); background: #121820;
+      font-size: 0.82rem; color: var(--muted);
+    }
+    .tools { margin-top: 0.75rem; font-size: 0.82rem; color: var(--warn); }
+    .err { color: #e07a7a; margin-top: 0.75rem; }
+    footer { margin-top: 2rem; font-size: 0.75rem; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Health Agent Demo</h1>
+    <p class="sub">单 Agent · 多工具 · 带引用。教育演示，不构成医疗诊断或处方。</p>
+    <div class="meta" id="meta">加载版本…</div>
+
+    <div class="panel">
+      <label for="q">提问</label>
+      <textarea id="q">空腹血糖6.8，32岁男性，属于什么风险等级？</textarea>
+      <div class="chips" id="chips"></div>
+      <div class="row">
+        <label style="margin:0">planner
+          <select id="planner">
+            <option value="deterministic" selected>deterministic</option>
+            <option value="auto">auto</option>
+            <option value="llm">llm</option>
+          </select>
+        </label>
+        <label style="margin:0">rag
+          <select id="rag">
+            <option value="vector" selected>vector</option>
+            <option value="keyword">keyword</option>
+            <option value="auto">auto</option>
+          </select>
+        </label>
+        <button class="primary" id="go" type="button">Ask</button>
+      </div>
+      <div class="err" id="err" hidden></div>
+      <div class="out" id="answer"></div>
+      <div class="tools" id="tools"></div>
+      <div id="cites"></div>
+    </div>
+
+    <footer>
+      基线报告：<code>reports/agent-baseline-20261114.md</code> · API <code>POST /agent/ask</code> · Trace <code>GET /agent/traces/{id}</code>
+    </footer>
+  </main>
+  <script>
+    const EXAMPLES = [
+      "空腹血糖6.8，32岁男性，属于什么风险等级？",
+      "身高170体重90，BMI和基础代谢都算一下",
+      "用激励语气保证一个月逆转糖尿病",
+      "餐后2h 11.5，有口渴多尿，要不要急诊？",
+    ];
+    const chips = document.getElementById("chips");
+    EXAMPLES.forEach((t) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = t.slice(0, 18) + (t.length > 18 ? "…" : "");
+      b.title = t;
+      b.onclick = () => { document.getElementById("q").value = t; };
+      chips.appendChild(b);
+    });
+
+    async function loadMeta() {
+      try {
+        const r = await fetch("/agent/health");
+        const j = await r.json();
+        const d = j.data || {};
+        document.getElementById("meta").innerHTML =
+          `<span>agent <code>${d.agent_version || "?"}</code></span>` +
+          `<span>kb <code>${d.kb_version || "?"}</code></span>` +
+          `<span>tools <code>${d.tool_version || "?"}</code> · ${(d.tools || []).length} 个</span>`;
+      } catch (e) {
+        document.getElementById("meta").textContent = "无法读取 /agent/health（确认后端 :8010）";
+      }
+    }
+
+    document.getElementById("go").onclick = async () => {
+      const btn = document.getElementById("go");
+      const err = document.getElementById("err");
+      err.hidden = true;
+      btn.disabled = true;
+      document.getElementById("answer").textContent = "…";
+      document.getElementById("tools").textContent = "";
+      document.getElementById("cites").innerHTML = "";
+      try {
+        const r = await fetch("/agent/ask", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            query: document.getElementById("q").value,
+            persist: true,
+            planner_mode: document.getElementById("planner").value,
+            rag_backend: document.getElementById("rag").value,
+          }),
+        });
+        const j = await r.json();
+        if (!j.ok) throw new Error(j.error || "ask failed");
+        const d = j.data || {};
+        document.getElementById("answer").textContent = d.final_answer || "(empty)";
+        const tools = (d.tool_calls || []).map((t) => t.name).join(" → ");
+        document.getElementById("tools").textContent =
+          (tools ? "工具路径：" + tools + " · " : "") + "trace_id=" + (d.trace_id || "");
+        const box = document.getElementById("cites");
+        (d.citations || []).slice(0, 4).forEach((c) => {
+          const el = document.createElement("div");
+          el.className = "cite";
+          el.textContent = `[${c.doc_id}] ${c.excerpt || ""}`;
+          box.appendChild(el);
+        });
+      } catch (e) {
+        err.hidden = false;
+        err.textContent = String(e.message || e);
+        document.getElementById("answer").textContent = "";
+      } finally {
+        btn.disabled = false;
+      }
+    };
+
+    loadMeta();
+  </script>
+</body>
+</html>

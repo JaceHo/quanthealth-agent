@@ -1,0 +1,8 @@
+quanthealth-agent — educational health Agent demo
+
+THIS IS NOT MEDICAL ADVICE. Outputs are for engineering demonstration and
+evaluation only. They must not be used for diagnosis, treatment, prescribing,
+or any clinical decision.
+
+Guideline snippets under backend/app/agent/kb/ are abbreviated summaries for
+offline RAG demos, not authoritative full texts.
